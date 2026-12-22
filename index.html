@@ -58,13 +58,16 @@
                     إدراج بقائمة اليوم
                 </button>
             </div>
+            <a href="https://players.samprep.workers.dev/squad/" target="_blank" rel="noopener" class="mt-3 flex items-center justify-center gap-2 min-h-[44px] rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 text-emerald-400 text-sm font-bold transition-all">
+                🔒 إدارة الأسماء الدائمة
+            </a>
         </div>
 
         <!-- إضافة صبيبة المتة 🧉 -->
         <div class="bg-slate-800/20 border border-amber-500/10 p-4 rounded-xl mb-6">
             <h2 class="text-lg font-bold text-amber-400 mb-3 text-right">🧉 صبيبة المتة اليوم</h2>
             <div class="flex gap-2">
-                <input id="mateName" type="text" placeholder="اسم الشخص" class="bg-slate-800 text-white p-2 border border-slate-700 rounded-lg flex-1 focus:outline-none focus:ring-2 focus:ring-amber-500">
+                <input id="mateName" type="text" placeholder="اسم الشخص" class="bg-slate-800 text-white p-2 border border-slate-700 rounded-lg flex-1 min-w-0 focus:outline-none focus:ring-2 focus:ring-amber-500">
                 <button onclick="addMateServer()" class="bg-amber-600 hover:bg-amber-700 text-white font-bold py-2 px-6 rounded-lg transition-all">إضافة</button>
             </div>
             <div id="mateListContainer" class="flex flex-wrap gap-2 mt-3"></div>
@@ -200,7 +203,7 @@
     </div>
 
     <script>
-        // قائمة اللاعبين
+        // قائمة احتياطية فقط: الأسماء الدائمة تُحفظ في صفحة الإدارة وتُحمَّل من هناك (loadPermanentPlayers)
         var players = [
             { id: 1, name: "سامر سعد", position: "جوكر", rating: 5 },
             { id: 2, name: "أحمد رحمان", position: "هجوم", rating: 2 },
@@ -251,6 +254,45 @@
 
         var playerToReplaceId = null;
         var playerToReplaceTeam = null;
+
+        // أرقام الضيوف سالبة حتى لا تتطابق مع أرقام اللاعبين الدائمين
+        var guestCount = 0;
+        function nextGuestId() {
+            return -(++guestCount);
+        }
+
+        // تحميل الأسماء الدائمة من صفحة الإدارة مع الحفاظ على الضيوف والاختيارات الحالية
+        const SQUAD_API = 'https://players.samprep.workers.dev/api/squad';
+        const SQUAD_CACHE = 'squad-builder-players';
+
+        function applyPermanentPlayers(list) {
+            const ids = new Set(list.map(p => p.id));
+            const inTeams = new Set([...currentTeamWhite, ...currentTeamBlack].map(p => p.id));
+            // من حُذف من القائمة يبقى فقط إذا كان ضمن تشكيلة معروضة الآن
+            const keep = players.filter(p => p.isGuest || (!ids.has(p.id) && inTeams.has(p.id)));
+            players = [...list, ...keep];
+            players.sort((a, b) => a.name.localeCompare(b.name, 'ar', { sensitivity: 'base' }));
+            const known = new Set(players.map(p => p.id));
+            selectedPlayerIds.forEach(id => { if (!known.has(id)) selectedPlayerIds.delete(id); });
+            renderPlayers();
+        }
+
+        async function loadPermanentPlayers() {
+            try {
+                const res = await fetch(SQUAD_API, { cache: 'no-store' });
+                if (!res.ok) return;
+                const list = (await res.json()).squad;
+                if (!Array.isArray(list) || !list.length) return;
+                const text = JSON.stringify(list);
+                if (text === lastSquad) return;
+                lastSquad = text;
+                try { localStorage.setItem(SQUAD_CACHE, text); } catch (e) {}
+                applyPermanentPlayers(list);
+            } catch (e) {
+                // بلا إنترنت: تبقى آخر نسخة محفوظة على الجهاز
+            }
+        }
+        var lastSquad = '';
 
         function renderPlayers() {
             const grid = document.getElementById('playersGrid');
@@ -342,7 +384,7 @@
                 return;
             }
 
-            const newId = players.length + 1;
+            const newId = nextGuestId();
             players.push({
                 id: newId,
                 name: name,
@@ -640,7 +682,7 @@
             let replacementPlayer = null;
 
             if (guestNameVal) {
-                const newId = players.length + 1;
+                const newId = nextGuestId();
                 replacementPlayer = { id: newId, name: guestNameVal, position: "جوكر", rating: 3, isGuest: true };
                 players.push(replacementPlayer);
             } else if (selectVal) {
@@ -705,7 +747,14 @@
             }
         }
 
+        try {
+            const saved = JSON.parse(localStorage.getItem(SQUAD_CACHE));
+            if (Array.isArray(saved) && saved.length) players = saved.sort((a, b) => a.name.localeCompare(b.name, 'ar', { sensitivity: 'base' }));
+        } catch (e) {}
         renderPlayers();
+        loadPermanentPlayers();
+        // عند الرجوع من صفحة الإدارة تتحدث الأسماء وحدها
+        document.addEventListener('visibilitychange', () => { if (!document.hidden) loadPermanentPlayers(); });
     </script>
 </body>
 </html>
